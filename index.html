@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Resolution Tracker 2026 — Advanced</title>
+
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+<style>
+body{font-family: ui-rounded,"SF Pro Rounded",Poppins,Inter,system-ui;}
+</style>
+</head>
+
+<body class="min-h-screen bg-gradient-to-b from-slate-100 via-slate-50 to-white">
+
+<div class="max-w-4xl mx-auto py-10 px-4">
+
+  <!-- HEADER -->
+  <div class="rounded-3xl bg-white/70 backdrop-blur-lg border shadow-xl p-7 mb-6">
+    <h1 class="text-3xl font-extrabold tracking-tight bg-gradient-to-r from-indigo-600 to-violet-600 bg-clip-text text-transparent">
+      ✨ Resolution & Task Tracker 2026
+    </h1>
+    <p class="text-slate-500 mt-1">Catat tujuan, jalankan konsisten, dan pantau progresmu.</p>
+  </div>
+
+  <!-- USER CONTROL BAR -->
+  <div class="flex items-center justify-between mb-4">
+    
+    <!-- Dropdown pilih user -->
+    <div>
+      <label class="text-xs text-slate-500">Pilih User</label>
+      <select id="userSelect" onchange="setUser(this.value)"
+        class="mt-1 px-3 py-2 rounded-2xl border bg-white shadow text-sm">
+      </select>
+    </div>
+
+    <div class="flex gap-2">
+      <button onclick="openUserManager()"
+        class="px-3 py-2 rounded-2xl bg-slate-200 text-slate-700 text-sm shadow">
+        👥 Daftar User
+      </button>
+
+      <button onclick="addUser()"
+        class="px-3 py-2 rounded-2xl bg-gradient-to-r from-indigo-500 to-violet-500 text-white text-sm shadow">
+        ➕ Tambah User
+      </button>
+    </div>
+  </div>
+
+  <!-- MAIN CARD -->
+  <div class="bg-white rounded-3xl shadow-xl border p-5">
+
+    <div class="flex justify-between items-center mb-3">
+      <h2 id="titleUser" class="font-semibold text-slate-700"></h2>
+
+      <div class="flex gap-2">
+        <button onclick="exportExcel()"
+          class="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs">📗 Export Excel</button>
+        <button onclick="exportPDF()"
+          class="px-3 py-2 rounded-xl bg-rose-600 text-white text-xs">📕 Export PDF</button>
+        <button onclick="addTask()"
+          class="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs">➕ Tambah Tugas</button>
+      </div>
+    </div>
+
+    <!-- PROGRESS -->
+    <div class="mb-4">
+      <p class="text-xs text-slate-500 mb-1">Progress</p>
+      <div class="w-full bg-slate-200 rounded-xl h-3 overflow-hidden">
+        <div id="progressBar"
+          class="h-3 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-500 transition-all"
+          style="width:0%">
+        </div>
+      </div>
+      <p id="progressText" class="text-xs mt-1 text-slate-600">0% selesai</p>
+    </div>
+
+    <ul id="taskList" class="space-y-3"></ul>
+  </div>
+</div>
+
+<script>
+let currentUser = null;
+
+let data = JSON.parse(localStorage.getItem("tracker2026")) || {
+  users: { "User A": [] }
+};
+
+function save(){ localStorage.setItem("tracker2026", JSON.stringify(data)); }
+
+// -------- USER UI --------
+function renderUserDropdown(){
+  const sel = document.getElementById("userSelect");
+  sel.innerHTML = "";
+  Object.keys(data.users).forEach(n=>{
+    const o = document.createElement("option");
+    o.value = o.textContent = n;
+    if(n===currentUser) o.selected = true;
+    sel.appendChild(o);
+  });
+}
+
+function setUser(name){
+  currentUser = name;
+  document.getElementById("titleUser").innerText = "Daftar Tugas — " + name;
+  renderUserDropdown();
+  render();
+}
+
+function addUser(){
+  Swal.fire({
+    title:"Nama User",
+    input:"text",
+    inputPlaceholder:"Misal: Farizi / Partner",
+    showCancelButton:true,
+    confirmButtonText:"Tambah"
+  }).then(r=>{
+    if(!r.value) return;
+    if(data.users[r.value]) return toast("Nama user sudah ada");
+    data.users[r.value]=[];
+    save();
+    setUser(r.value);
+    toast("User ditambahkan");
+  });
+}
+
+// -------- USER MANAGER (LIST, EDIT, DELETE) --------
+function openUserManager(){
+  const list = Object.keys(data.users).map(n=>`
+    <div class="flex justify-between items-center p-2 rounded-xl border bg-slate-50">
+      <span>${n}</span>
+      <div class="flex gap-2">
+        <button onclick="renameUser('${n}')" class="px-2 py-1 text-xs bg-amber-100 rounded-lg">Edit</button>
+        <button onclick="deleteUser('${n}')" class="px-2 py-1 text-xs bg-rose-100 text-rose-700 rounded-lg">Hapus</button>
+      </div>
+    </div>
+  `).join("");
+
+  Swal.fire({
+    title:"Daftar User",
+    html:`<div class="space-y-2">${list}</div>`,
+    confirmButtonText:"Tutup"
+  });
+}
+
+function renameUser(oldName){
+  Swal.fire({
+    title:"Ganti Nama User",
+    input:"text",
+    inputValue:oldName,
+    showCancelButton:true
+  }).then(r=>{
+    if(!r.value) return;
+    const val=r.value;
+    if(data.users[val]) return toast("Nama sudah dipakai");
+
+    data.users[val]=data.users[oldName];
+    delete data.users[oldName];
+
+    if(currentUser===oldName) currentUser=val;
+    save(); setUser(currentUser);
+    toast("Nama user diganti");
+  });
+}
+
+function deleteUser(name){
+  if(Object.keys(data.users).length===1)
+    return toast("Minimal 1 user harus ada");
+
+  Swal.fire({
+    title:`Hapus ${name}?`,
+    icon:"warning",
+    showCancelButton:true,
+    confirmButtonText:"Hapus"
+  }).then(r=>{
+    if(!r.isConfirmed) return;
+    delete data.users[name];
+    currentUser = Object.keys(data.users)[0];
+    save(); setUser(currentUser);
+    toast("User dihapus");
+  });
+}
+
+// -------- TASK --------
+const categories=["Belajar","Produktivitas","Kesehatan","Keuangan","Lainnya"];
+const statuses=["To-Do","In-Progress","Done"];
+
+const statusColor=s=>s==="Done"?"bg-emerald-100 text-emerald-700":
+ s==="In-Progress"?"bg-amber-100 text-amber-700":"bg-sky-100 text-sky-700";
+
+const categoryColor=c=>c==="Kesehatan"?"bg-rose-100 text-rose-700":
+ c==="Produktivitas"?"bg-indigo-100 text-indigo-700":
+ c==="Keuangan"?"bg-emerald-100 text-emerald-700":
+ c==="Belajar"?"bg-violet-100 text-violet-700":"bg-slate-100 text-slate-700";
+
+function addTask(){
+  Swal.fire({
+    title:"Tambah Tugas",
+    html:`
+      <input id="taskText" class="swal2-input" placeholder="Tulis tugas / resolusi">
+      <select id="taskCat" class="swal2-input">
+        ${categories.map(c=>`<option>${c}</option>`).join("")}
+      </select>
+    `,
+    preConfirm:()=>({
+      text:taskText.value,cat:taskCat.value
+    }),
+    showCancelButton:true
+  }).then(r=>{
+    if(!r.value || !r.value.text) return;
+
+    const created=new Date().toLocaleDateString("id-ID",
+      {weekday:"long",year:"numeric",month:"long",day:"numeric"});
+
+    data.users[currentUser].push({
+      text:r.value.text,category:r.value.cat,status:"To-Do",
+      created,reminder:false
+    });
+    save(); render(); toast("Tugas ditambahkan");
+  });
+}
+
+function changeStatus(i,val){
+  data.users[currentUser][i].status=val;
+  save(); render(); toast("Status diperbarui");
+}
+
+function toggleReminder(i){
+  const t=data.users[currentUser][i];
+  t.reminder=!t.reminder;
+  save(); render();
+  toast(t.reminder?"Reminder aktif":"Reminder dimatikan");
+
+  if(t.reminder){
+    setTimeout(()=>Swal.fire({
+      toast:true,position:"top-end",icon:"info",
+      title:`⏰ Reminder: ${t.text}`,
+      showConfirmButton:false,timer:2500
+    }),5000);
+  }
+}
+
+function deleteTask(i){
+  Swal.fire({
+    title:"Hapus tugas?",
+    icon:"warning",
+    showCancelButton:true,
+    confirmButtonText:"Hapus"
+  }).then(r=>{
+    if(!r.isConfirmed) return;
+    data.users[currentUser].splice(i,1);
+    save(); render(); toast("Tugas dihapus");
+  });
+}
+
+// -------- RENDER --------
+function renderProgress(){
+  const list=data.users[currentUser];
+  if(!list.length){progressBar.style.width="0%";progressText.innerText="0% selesai";return;}
+  const done=list.filter(t=>t.status==="Done").length;
+  const p=Math.round(done/list.length*100);
+  progressBar.style.width=p+"%";
+  progressText.innerText=p+"% selesai";
+}
+
+function render(){
+  const ul=document.getElementById("taskList");
+  ul.innerHTML="";
+
+  data.users[currentUser].forEach((t,i)=>{
+    const li=document.createElement("li");
+    li.className="p-3 rounded-2xl border bg-slate-50 flex justify-between items-center hover:bg-slate-100 transition";
+
+    li.innerHTML=`
+      <div>
+        <p class="font-medium text-slate-800">${t.text}</p>
+        <div class="text-xs mt-1 flex gap-2 flex-wrap text-slate-600">
+          <span class="px-2 py-1 rounded-full ${categoryColor(t.category)} flex items-center gap-1">
+            <i data-lucide="bookmark"></i> ${t.category}
+          </span>
+          <span class="px-2 py-1 rounded-full ${statusColor(t.status)} flex items-center gap-1">
+            <i data-lucide="tag"></i> ${t.status}
+          </span>
+          <span class="flex items-center gap-1">
+            <i data-lucide="calendar"></i> ${t.created}
+          </span>
+        </div>
+      </div>
+
+      <div class="flex gap-2 items-center">
+        <select onchange="changeStatus(${i},this.value)"
+          class="text-xs px-2 py-1 rounded-lg border bg-white">
+          ${statuses.map(s=>`<option ${t.status===s?"selected":""}>${s}</option>`).join("")}
+        </select>
+
+        <button onclick="toggleReminder(${i})"
+          class="px-2 py-1 rounded-xl text-xs ${t.reminder?'bg-amber-200 text-amber-800':'bg-slate-200 text-slate-700'}">
+          ⏰
+        </button>
+
+        <button onclick="deleteTask(${i})"
+          class="px-3 py-1 rounded-xl bg-rose-100 text-rose-700 text-xs">
+          Hapus
+        </button>
+      </div>
+    `;
+    ul.appendChild(li);
+  });
+
+  lucide.createIcons();
+  renderProgress();
+}
+
+// -------- TOAST --------
+function toast(msg){
+  Swal.fire({toast:true,position:"top-end",icon:"success",title:msg,
+    showConfirmButton:false,timer:1200});
+}
+
+// -------- EXPORT --------
+function exportExcel(){
+  const rows=data.users[currentUser].map(t=>({
+    Tugas:t.text,Kategori:t.category,Status:t.status,Tanggal:t.created
+  }));
+  const ws=XLSX.utils.json_to_sheet(rows);
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,ws,currentUser);
+  XLSX.writeFile(wb,`Tasks-${currentUser}.xlsx`);
+}
+
+function exportPDF(){
+  const {jsPDF}=window.jspdf;
+  const doc=new jsPDF();
+  doc.text(`Daftar Tugas — ${currentUser}`,10,10);
+  let y=20;
+  data.users[currentUser].forEach(t=>{
+    doc.text(`- ${t.text} [${t.category}] (${t.status})`,10,y);y+=8;
+  });
+  doc.save(`Tasks-${currentUser}.pdf`);
+}
+
+// INIT
+if(!currentUser) currentUser=Object.keys(data.users)[0];
+renderUserDropdown();
+setUser(currentUser);
+</script>
+
+</body>
+</html>
